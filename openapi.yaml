@@ -1,0 +1,166 @@
+openapi: 3.0.3
+info:
+  title: Android Taxi App Backend API
+  version: 1.0.0
+  description: API documentation for the Android Taxi App backend.
+servers:
+  - url: http://localhost:3000
+    description: Local development
+tags:
+  - name: System
+  - name: Advertisements
+paths:
+  /api:
+    get:
+      tags:
+        - System
+      summary: Health check
+      description: Returns a simple greeting string.
+      responses:
+        "200":
+          description: OK
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: Hello World!
+  /api/advertisements:
+    get:
+      tags:
+        - Advertisements
+      summary: List active advertisements
+      description: Returns active or missing advertisements that have not expired.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdvertisementListItem"
+    post:
+      tags:
+        - Advertisements
+      summary: Create advertisement
+      description: Uploads an advertisement media file and creates a new record.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - title
+                - expiresAt
+                - file
+              properties:
+                title:
+                  type: string
+                expiresAt:
+                  type: string
+                  format: date-time
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdvertisementListItem"
+        "400":
+          description: Validation error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/advertisements/{id}/file:
+    get:
+      tags:
+        - Advertisements
+      summary: Get a presigned file URL
+      description: Returns a presigned URL for the advertisement media file.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileUrlResponse"
+        "404":
+          description: Advertisement or file not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "410":
+          description: Advertisement expired.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+components:
+  schemas:
+    AdvertisementListItem:
+      type: object
+      required:
+        - id
+        - title
+        - expiresAt
+        - status
+        - fileUrl
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        status:
+          $ref: "#/components/schemas/AdvertisementStatus"
+        fileUrl:
+          type: string
+          nullable: true
+    AdvertisementStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - EXPIRED
+        - MISSING
+    FileUrlResponse:
+      type: object
+      required:
+        - url
+      properties:
+        url:
+          type: string
+          format: uri
+    ErrorResponse:
+      type: object
+      required:
+        - statusCode
+        - message
+        - error
+      properties:
+        statusCode:
+          type: integer
+          format: int32
+        message:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+        error:
+          type: string

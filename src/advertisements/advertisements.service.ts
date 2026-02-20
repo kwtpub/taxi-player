@@ -34,6 +34,21 @@ export class AdvertisementsService {
     });
   }
 
+  async listAll(): Promise<Advertisement[]> {
+    const now = new Date();
+    await this.prisma.advertisement.updateMany({
+      where: {
+        expiresAt: { lt: now },
+        status: { not: AdvertisementStatus.EXPIRED },
+      },
+      data: { status: AdvertisementStatus.EXPIRED },
+    });
+
+    return this.prisma.advertisement.findMany({
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
   async getActiveOrThrow(id: string): Promise<Advertisement> {
     const ad = await this.prisma.advertisement.findUnique({ where: { id } });
     if (!ad) {
@@ -72,6 +87,46 @@ export class AdvertisementsService {
 
   async getPresignedUrl(ad: Advertisement): Promise<string> {
     return this.r2.getPresignedUrl(ad.r2Key);
+  }
+
+  async deactivate(id: string): Promise<Advertisement> {
+    const ad = await this.prisma.advertisement.findUnique({ where: { id } });
+    if (!ad) {
+      throw new NotFoundException('Advertisement not found');
+    }
+
+    return this.prisma.advertisement.update({
+      where: { id },
+      data: {
+        status: AdvertisementStatus.EXPIRED,
+        expiresAt: new Date(),
+      },
+    });
+  }
+
+  async extend(id: string, expiresAt: Date): Promise<Advertisement> {
+    const ad = await this.prisma.advertisement.findUnique({ where: { id } });
+    if (!ad) {
+      throw new NotFoundException('Advertisement not found');
+    }
+
+    return this.prisma.advertisement.update({
+      where: { id },
+      data: {
+        expiresAt,
+        status: AdvertisementStatus.ACTIVE,
+      },
+    });
+  }
+
+  async delete(id: string): Promise<Advertisement> {
+    const ad = await this.prisma.advertisement.findUnique({ where: { id } });
+    if (!ad) {
+      throw new NotFoundException('Advertisement not found');
+    }
+
+    await this.r2.deleteObject(ad.r2Key);
+    return this.prisma.advertisement.delete({ where: { id } });
   }
 
   async createFromTelegram(params: {

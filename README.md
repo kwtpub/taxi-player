@@ -25,6 +25,15 @@
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
+## Local file storage
+
+- Uploaded advertisement files are stored on the local filesystem.
+- Files are served from `/files` (for example: `http://localhost:5171/files/advertisements/<id>.<ext>`).
+- Configure with environment variables:
+  - `LOCAL_STORAGE_DIR` (default: `uploads`)
+  - `PUBLIC_BASE_URL` (default: `http://localhost:5171`)
+- Swagger UI is available at `/api/docs`.
+
 ## Project setup
 
 ```bash

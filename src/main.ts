@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import * as express from 'express';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import swaggerUi from 'swagger-ui-express';
@@ -13,6 +14,10 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, { logger });
   app.setGlobalPrefix('api');
 
+  const localStorageDir = process.env.LOCAL_STORAGE_DIR ?? 'uploads';
+  app.use('/files', express.static(join(process.cwd(), localStorageDir)));
+  logger.log(`Local file serving enabled at /files (dir: ${localStorageDir})`);
+
   const openApiPath = join(process.cwd(), 'openapi.yaml');
   try {
     const raw = readFileSync(openApiPath, 'utf8');
@@ -25,7 +30,8 @@ async function bootstrap() {
     );
   }
 
-  const port = Number(process.env.PORT) || 3000;
+  const port = Number(process.env.PORT) || 5171;
+  const host = process.env.HOST || '0.0.0.0';
   const listenTimeoutMs = Number(process.env.LISTEN_TIMEOUT_MS) || 30000;
   const httpServer = app.getHttpServer();
   httpServer.once('error', (err: Error) => {
@@ -40,10 +46,11 @@ async function bootstrap() {
 
     logger.log('Starting listen()');
     await Promise.race([
-      app.listen(port),
+      app.listen(port, host),
       new Promise((_, reject) => {
         timeoutId = setTimeout(
-          () => reject(new Error(`listen() timeout after ${listenTimeoutMs}ms`)),
+          () =>
+            reject(new Error(`listen() timeout after ${listenTimeoutMs}ms`)),
           listenTimeoutMs,
         );
       }),

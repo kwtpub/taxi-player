@@ -1,37 +1,19 @@
-import {
-  GetObjectCommand,
-  HeadObjectCommand,
-  PutObjectCommand,
-  S3Client,
-} from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Injectable } from '@nestjs/common';
+import { promises as fs } from 'fs';
+import { dirname, join, posix } from 'path';
 
 @Injectable()
 export class R2Service {
-  private readonly client: S3Client;
-  private readonly bucket: string;
-  private readonly presignExpiresSeconds: number;
+  private readonly storageDir: string;
+  private readonly publicBaseUrl: string;
 
   constructor() {
-    const accountId = process.env.R2_ACCOUNT_ID ?? '';
-    const accessKeyId = process.env.R2_ACCESS_KEY_ID ?? '';
-    const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY ?? '';
-    const endpoint = `https://${accountId}.r2.cloudflarestorage.com`;
-
-    this.bucket = process.env.R2_BUCKET ?? '';
-    this.presignExpiresSeconds = Number(
-      process.env.R2_PRESIGN_EXPIRES_SECONDS ?? '900',
-    );
-
-    this.client = new S3Client({
-      region: 'auto',
-      endpoint,
-      credentials: {
-        accessKeyId,
-        secretAccessKey,
-      },
-    });
+    const baseDir = process.env.LOCAL_STORAGE_DIR ?? 'uploads';
+    this.storageDir = join(process.cwd(), baseDir);
+    const port = Number(process.env.PORT) || 5171;
+    const rawBaseUrl =
+      process.env.PUBLIC_BASE_URL ?? `http://localhost:${port}`;
+    this.publicBaseUrl = this.normalizeBaseUrl(rawBaseUrl, port);
   }
 
   async uploadObject(params: {
@@ -39,28 +21,18 @@ export class R2Service {
     body: Buffer;
     contentType?: string;
   }): Promise<void> {
-    await this.client.send(
-      new PutObjectCommand({
-        Bucket: this.bucket,
-        Key: params.key,
-        Body: params.body,
-        ContentType: params.contentType,
-      }),
-    );
+    const filePath = join(this.storageDir, params.key);
+    await fs.mkdir(dirname(filePath), { recursive: true });
+    await fs.writeFile(filePath, params.body);
   }
 
   async objectExists(key: string): Promise<boolean> {
     try {
-      await this.client.send(
-        new HeadObjectCommand({
-          Bucket: this.bucket,
-          Key: key,
-        }),
-      );
+      const filePath = join(this.storageDir, key);
+      await fs.stat(filePath);
       return true;
     } catch (error: any) {
-      const statusCode = error?.$metadata?.httpStatusCode;
-      if (statusCode === 404 || error?.name === 'NotFound') {
+      if (error?.code === 'ENOENT') {
         return false;
       }
       throw error;
@@ -68,12 +40,31 @@ export class R2Service {
   }
 
   async getPresignedUrl(key: string): Promise<string> {
-    const command = new GetObjectCommand({
-      Bucket: this.bucket,
-      Key: key,
-    });
-    return getSignedUrl(this.client, command, {
-      expiresIn: this.presignExpiresSeconds,
-    });
+    const publicPath = posix.join('files', key).replace(/^files\//, '/files/');
+    return `${this.publicBaseUrl}${publicPath}`;
+  }
+
+  async deleteObject(key: string): Promise<void> {
+    const filePath = join(this.storageDir, key);
+    try {
+      await fs.unlink(filePath);
+    } catch (error: any) {
+      if (error?.code === 'ENOENT') {
+        return;
+      }
+      throw error;
+    }
+  }
+
+  private normalizeBaseUrl(baseUrl: string, port: number): string {
+    try {
+      const parsed = new URL(baseUrl);
+      if (!parsed.port && port && parsed.protocol.startsWith('http')) {
+        parsed.port = String(port);
+      }
+      return parsed.toString().replace(/\/$/, '');
+    } catch {
+      return baseUrl.replace(/\/$/, '');
+    }
   }
 }

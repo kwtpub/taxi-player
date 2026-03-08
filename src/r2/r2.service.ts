@@ -1,19 +1,31 @@
-import { Injectable } from '@nestjs/common';
-import { promises as fs } from 'fs';
-import { dirname, join, posix } from 'path';
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 @Injectable()
 export class R2Service {
-  private readonly storageDir: string;
-  private readonly publicBaseUrl: string;
+  private readonly logger = new Logger(R2Service.name);
+  private readonly s3: S3Client;
+  private readonly bucket: string;
 
-  constructor() {
-    const baseDir = process.env.LOCAL_STORAGE_DIR ?? 'uploads';
-    this.storageDir = join(process.cwd(), baseDir);
-    const port = Number(process.env.PORT) || 5171;
-    const rawBaseUrl =
-      process.env.PUBLIC_BASE_URL ?? `http://localhost:${port}`;
-    this.publicBaseUrl = this.normalizeBaseUrl(rawBaseUrl, port);
+  constructor(config: ConfigService) {
+    this.bucket = config.getOrThrow('S3_BUCKET');
+    this.s3 = new S3Client({
+      region: config.getOrThrow('S3_REGION'),
+      endpoint: config.getOrThrow('S3_ENDPOINT'),
+      credentials: {
+        accessKeyId: config.getOrThrow('S3_ACCESS_KEY_ID'),
+        secretAccessKey: config.getOrThrow('S3_SECRET_ACCESS_KEY'),
+      },
+      forcePathStyle: true,
+    });
   }
 
   async uploadObject(params: {
@@ -21,50 +33,36 @@ export class R2Service {
     body: Buffer;
     contentType?: string;
   }): Promise<void> {
-    const filePath = join(this.storageDir, params.key);
-    await fs.mkdir(dirname(filePath), { recursive: true });
-    await fs.writeFile(filePath, params.body);
+    await this.s3.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: params.key,
+        Body: params.body,
+        ContentType: params.contentType,
+      }),
+    );
+    this.logger.log(`Uploaded: ${params.key}`);
   }
 
   async objectExists(key: string): Promise<boolean> {
     try {
-      const filePath = join(this.storageDir, key);
-      await fs.stat(filePath);
+      await this.s3.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
       return true;
-    } catch (error: any) {
-      if (error?.code === 'ENOENT') {
-        return false;
-      }
-      throw error;
+    } catch {
+      return false;
     }
   }
 
-  async getPresignedUrl(key: string): Promise<string> {
-    const publicPath = posix.join('files', key).replace(/^files\//, '/files/');
-    return `${this.publicBaseUrl}${publicPath}`;
+  async getPresignedUrl(key: string, expiresIn = 3600): Promise<string> {
+    return getSignedUrl(
+      this.s3,
+      new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+      { expiresIn },
+    );
   }
 
   async deleteObject(key: string): Promise<void> {
-    const filePath = join(this.storageDir, key);
-    try {
-      await fs.unlink(filePath);
-    } catch (error: any) {
-      if (error?.code === 'ENOENT') {
-        return;
-      }
-      throw error;
-    }
-  }
-
-  private normalizeBaseUrl(baseUrl: string, port: number): string {
-    try {
-      const parsed = new URL(baseUrl);
-      if (!parsed.port && port && parsed.protocol.startsWith('http')) {
-        parsed.port = String(port);
-      }
-      return parsed.toString().replace(/\/$/, '');
-    } catch {
-      return baseUrl.replace(/\/$/, '');
-    }
+    await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+    this.logger.log(`Deleted: ${key}`);
   }
 }

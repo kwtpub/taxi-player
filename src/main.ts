@@ -1,6 +1,5 @@
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import * as express from 'express';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import swaggerUi from 'swagger-ui-express';
@@ -13,10 +12,6 @@ async function bootstrap() {
   logger.log('Starting bootstrap');
   const app = await NestFactory.create(AppModule, { logger });
   app.setGlobalPrefix('api');
-
-  const localStorageDir = process.env.LOCAL_STORAGE_DIR ?? 'uploads';
-  app.use('/files', express.static(join(process.cwd(), localStorageDir)));
-  logger.log(`Local file serving enabled at /files (dir: ${localStorageDir})`);
 
   const openApiPath = join(process.cwd(), 'openapi.yaml');
   try {
